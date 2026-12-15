@@ -1,7 +1,8 @@
+<p align="center"><img src="lintap-logo-dev.png" alt="Lintap Logo" width="200" height="200"></p>
+
 # Lintap
 
-Lintap is a proof-of-concept host-based event sensor for Linux. Its goal is to
-bring Wintap-style host event sensing to Linux.
+Lintap is a proof-of-concept host-based event sensor for Linux that implements Wintap-like functionality for Linux environments. It collects system telemetry data and transforms it into the semantic Wintap data model for analysis.
 
 ## Getting Started
 
@@ -11,6 +12,218 @@ Clone the repository to review the project and contribute:
 git clone https://github.com/LLNL/Lintap.git
 cd Lintap
 ```
+
+## Implementations
+
+The current packaged Linux sensor is built from the Wintap repository. This
+repository contains its Linux packaging and supporting tools, along with the
+historical sysdig-based prototype described below.
+
+[Historical implementation: simple sysdig/TSV prototype]
+
+The original Lintap prototype used sysdig and Lua chisels to write event TSVs
+and optional SCAP captures. It was a simple, flexible exploration path, not the
+current packaged Linux sensor workflow and not intended for larger deployments
+or long-term collection. Its scripts and post-processing notes below are kept
+as historical reference.
+
+For the current Linux package workflow, use the canonical
+[build and test guide](packaging/README.md). Before starting an installed
+service, also review the [paths and configuration guide](packaging/PATHS_AND_CONFIGURATION.md),
+which documents the data/runtime split and the `WINTAP_DATA_ROOT` and
+`WINTAP_RUNTIME_ROOT` environment variables.
+
+### Historical sysdig/TSV workflow
+
+This describes the original prototype workflow; it is not the current packaged
+sensor or canonical post-processing path.
+
+#### 1. Collect events with sysdig
+
+The prototype used sysdig with Lua chisels to write TSV files for process,
+file, and network activity; it could also write SCAP captures. The event source
+depended on the installed sysdig version and operating system.
+
+It also included experimental, optional SELinux collection using auditd.
+
+> **Historical note:** These instructions and scripts are retained as a
+> lightweight research prototype, not as current installation or collection
+> guidance.
+
+#### 2. Convert the prototype output
+
+The prototype included scripts to convert raw TSV files to an older raw Wintap
+format. These conversion steps are historical and are not the current canonical
+ETL workflow.
+
+#### 3. Historical downstream processing
+
+The notes below describe the prototype's former manual processing path. For
+current post-processing, use the Wintap-PyUtil DBT pipeline.
+
+## Prerequisites
+
+- Linux system with root access
+- Sufficient disk space for data collection
+- Go 1.27.3 on the build host for building the pidstat collector (not installed hosts)
+- DuckDB for data processing
+- No Python, uv, DuckDB or sysstat required by the packaged Go pidstat collector
+
+## Quick Start
+
+### Managed pidstat collector
+
+`pidstat-collect.sh` remains the simple example collector. For long-running
+host monitoring, use the packaged static Go `pidstat-collector`. The Python
+collector is retained only as the compatibility reference for development tests.
+
+The managed collector:
+
+- samples `/proc` every 5 seconds by default, with no steady-state child
+  processes
+- writes typed parquet under
+  `$WINTAP_DATA_ROOT/raw_sensor/pidstat/dayPK=YYYYMMDD/hourPK=HH/`
+- rotates on `PIDSTAT_ROTATE_INTERVAL_SEC` (default `300`, matching
+  `WINTAP_ETL_UPLOAD_INTERVAL_SEC` when set)
+- clamps rotation to `PIDSTAT_MIN_ROTATE_INTERVAL_SEC` (default `300`) to
+  avoid overly frequent parquet conversions
+- writes Parquet in-process using pure Go, with no bootstrap or runtime downloads
+- keeps the active spool outside `raw_sensor/` so only completed parquet files
+  are visible to the uploader sweep
+- adds `hostname`, `cgroup_path`, `pid_ns_inode`, `container_runtime`, and
+  `container_id` columns to each parquet row
+- records `cpu_percent` as **core-summed process CPU percent**: `100` means one
+  fully occupied logical CPU and values can exceed `100` on multicore hosts.
+  Divide by the host's logical CPU count to compare with host-normalized runtime
+  counters such as `.NET System.Runtime cpu-usage`.
+
+Example:
+
+```bash
+sudo /usr/lib/lintap/pidstat-collector --collect
+```
+
+Useful environment variables:
+
+- `PIDSTAT_INTERVAL_SEC`
+- `PIDSTAT_ROTATE_INTERVAL_SEC`
+- `PIDSTAT_MIN_ROTATE_INTERVAL_SEC`
+- `PIDSTAT_MAX_UNSHIPPED_BYTES`
+- `PIDSTAT_MAX_UNSHIPPED_AGE_SEC`
+- `PIDSTAT_PARQUET_COMPRESSION`
+- `PIDSTAT_HOSTNAME`
+For packaged hosts, review `/etc/lintap/lintap.env`, then start systemd directly:
+
+```bash
+sudo systemctl start lintap-pidstat
+```
+
+Run the Python reference tests with `uv` from a native filesystem path for the virtual
+environment. On shared mounts such as Multipass, point the venv at `/tmp`:
+
+```bash
+UV_PROJECT_ENVIRONMENT=/tmp/lintap-venv uv run --group dev pytest tests/test_pidstat_collector.py
+```
+
+### Installing
+
+#### Ubuntu with Multipass
+
+The fastest and easiest way to get up and running is using [Multipass](https://canonical.com/multipass). This method leverages Multipass to install and manage a local Ubuntu VM. We provide a script that will buildout the environment and be ready to use.
+
+[Detailed Instructions](Multipass.md)
+
+#### Sysdig (historical prototype dependency)
+
+Source: https://github.com/draios/sysdig
+Cheat Sheet: https://www.scribd.com/document/414390974/Linux-Cheatsheet-FINAL-eBOOK-1-pdf
+
+As `sysdig` requires installing and configuring a kernel module, you'll need root privileges.
+
+**Debian/Ubuntu:**
+```bash
+sudo apt-get update
+sudo apt-get install -y sysdig
+```
+
+**RHEL/CentOS/Fedora:**
+```bash
+sudo yum install -y sysdig
+```
+
+**Amazon Linux 2023:**
+```bash
+# Amazon Linux 2023 may require building from source:
+git clone https://github.com/draios/sysdig.git
+cd sysdig
+mkdir build && cd build
+cmake ..
+make
+sudo make install
+```
+
+#### Historical sysdig/TSV collection
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/LLNL/Lintap.git
+   cd Lintap
+   ```
+
+2. Run the full collection script:
+   ```bash
+   ./full-capture.sh
+   ```
+   
+   By default, files will be written to `./data/lintap`. Some parsing errors may occur, which can be ignored for now.
+
+3. After collecting enough data (a few minutes is usually sufficient), stop the collection with Ctrl+C.
+
+4. Verify that data files are being generated in the output directory.
+
+## Post-processing
+
+### On Each Host
+
+1. Run the merge script to create combined parquet files:
+   ```bash
+   ./merge_raw_tsv.sh
+   ```
+   
+   This script combines thousands of tiny TSV files into a single parquet file per day. It must be run on the host to capture the hostname correctly.
+
+2. Transfer the parquet files to a central location for processing. The directory layout is designed to allow easy merging in the central location.
+
+### On the Central Host
+
+The current process requires manual execution of DuckDB SQL scripts in the following order:
+
+_Note: Base file path for data files is defined in a macro `dp()` in the rawtostdview.sql file. Confirm that is correct.
+
+1. `rawtostdview.sql` - Process and file events
+2. `lintap-pci.sql` - Network events
+3. `selinux.sql` - SELinux data
+4. `~/git/foraker-support/foraker-everest/ontology/duckdb/everest-lintap-ddl.sql` - Creates Files and All_Files tables for Lintap data
+
+## Data File Layout
+
+The data is organized in the following structure:
+
+```
+Data Path/                      # Top level of all data sets
+└── Data Set/                   # Data from a specific environment, time frame and configuration
+    ├── raw_sensor_tsv/         # Raw sensor data in TSV format
+    │   └── daypk=YYYYMMDD/     # Partitioned by day
+    │       └── [hostname]+[event type]+[epoch].tsv  # Files written by chisel, rolling based on time
+    └── scap/                   # Sysdig capture format
+        └── [hostname]-[epoch].scap[n]  # Files written by sysdig, rolling based on size
+```
+
+## Troubleshooting
+
+- **Sysdig Installation Issues**: If you encounter problems installing sysdig, check that you have the appropriate kernel headers installed for your distribution.
+- **Data Collection Errors**: Some parsing errors are expected and can be ignored. If no data files are being generated, check that sysdig is running correctly with `sysdig -l`.
+- **Processing Errors**: Ensure all paths in the SQL scripts are correctly set to point to your data location.
 
 ## Contributing
 
@@ -29,3 +242,5 @@ SPDX-License-Identifier: MIT
 ## Release
 
 LLNL-CODE-837816
+
+[Multipass.md]: Multipass.md
