@@ -13,39 +13,53 @@ git clone https://github.com/LLNL/Lintap.git
 cd Lintap
 ```
 
-Lintap now has 2 parallel implementations:
+## Implementations
 
-* Lintap (TeleTap-based) is the new version using eBPF for telemetry and tightly coupled with TeleTap, which is the `dotnet core` used by Wintap. This version is still in its infancy as we get the core components running and working together. The code for this version has all been moved into the Wintap repository. There is still some initial code for post-processing data in this repository as we sort things out.
+The current packaged Linux sensor is built from the Wintap repository. This
+repository contains its Linux packaging and supporting tools, along with the
+historical sysdig-based prototype described below.
 
-[Running Lintap](teletap/README.md)
+[Historical implementation: simple sysdig/TSV prototype]
 
-For Linux packages, use the canonical [build and test guide](packaging/README.md).
-Before starting an installed service, also review the
-[paths and configuration guide](packaging/PATHS_AND_CONFIGURATION.md), which
-documents the data/runtime split and the `WINTAP_DATA_ROOT` and
+The original Lintap prototype used sysdig and Lua chisels to write event TSVs
+and optional SCAP captures. It was a simple, flexible exploration path, not the
+current packaged Linux sensor workflow and not intended for larger deployments
+or long-term collection. Its scripts and post-processing notes below are kept
+as historical reference.
+
+For the current Linux package workflow, use the canonical
+[build and test guide](packaging/README.md). Before starting an installed
+service, also review the [paths and configuration guide](packaging/PATHS_AND_CONFIGURATION.md),
+which documents the data/runtime split and the `WINTAP_DATA_ROOT` and
 `WINTAP_RUNTIME_ROOT` environment variables.
 
-* Lintap (sysdig) is the original and extremely simple implementation built using `sysdig` for telemetry. This implementation will continue to be useful as a very simple, flexible playground for testing ideas and morphing to new challenges and goals very quickly. However, it isn't really intended for larger deployments or long-term collects.
+### Historical sysdig/TSV workflow
 
-## Running Lintap (sysdig)
+This describes the original prototype workflow; it is not the current packaged
+sensor or canonical post-processing path.
 
-The first phase of this project focuses on proving that we can collect the necessary telemetry data and transform it into the Wintap data model. To achieve this quickly and simply, we're following this approach:
+#### 1. Collect events with sysdig
 
-### 1. Collect Event-Based Telemetry from eBPF
+The prototype used sysdig with Lua chisels to write TSV files for process,
+file, and network activity; it could also write SCAP captures. The event source
+depended on the installed sysdig version and operating system.
 
-We're using `sysdig` as our primary data collection tool because it's robust, simple, and extensible with LUA. Sysdig runs continuously, writing TSV files of events for processes, files, and network activity. While it uses a combination of sources, which may or may not include eBPF depending on the sysdig version and OS, it proves the point of getting high-volume, low-level telemetry.
+It also included experimental, optional SELinux collection using auditd.
 
-We've also added experimental support for collecting and processing SELinux activity using auditd. SELinux features are optional.
+> **Historical note:** These instructions and scripts are retained as a
+> lightweight research prototype, not as current installation or collection
+> guidance.
 
-> **Note:** Core sysdig is completely open source and works well for almost any Linux system. While internet searches may lead to their commercial offerings, we're using the open-source version.
+#### 2. Convert the prototype output
 
-### 2. Convert Raw Sysdig Data to Raw Wintap Format
+The prototype included scripts to convert raw TSV files to an older raw Wintap
+format. These conversion steps are historical and are not the current canonical
+ETL workflow.
 
-After collection, we convert the raw TSV files to the raw Wintap format. This allows us to leverage the existing, mature Wintap post-processing pipeline for the final ETL stages.
+#### 3. Historical downstream processing
 
-### 3. Run the Wintap ETL Pipeline
-
-The existing pipeline ingests the raw Wintap format data and produces silver and gold final datasets for analysis.
+The notes below describe the prototype's former manual processing path. For
+current post-processing, use the Wintap-PyUtil DBT pipeline.
 
 ## Prerequisites
 
@@ -119,7 +133,7 @@ The fastest and easiest way to get up and running is using [Multipass](https://c
 
 [Detailed Instructions](Multipass.md)
 
-#### Sysdig
+#### Sysdig (historical prototype dependency)
 
 Source: https://github.com/draios/sysdig
 Cheat Sheet: https://www.scribd.com/document/414390974/Linux-Cheatsheet-FINAL-eBOOK-1-pdf
@@ -148,7 +162,7 @@ make
 sudo make install
 ```
 
-#### Lintap Collection
+#### Historical sysdig/TSV collection
 
 1. Clone the repository:
    ```bash

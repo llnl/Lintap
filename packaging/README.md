@@ -381,7 +381,6 @@ The package enables, but does not automatically start, `lintap.service` and
    Periodic Refresh is enabled at the safe default of one hour. For the bounded
    repeated-exec qualification workload, set these values in
    `/etc/lintap/lintap.env` before starting the service:
-
    ```text
    WINTAP_PROCESS_REFRESH_ENABLED=true
    WINTAP_PROCESS_REFRESH_INTERVAL_MINUTES=1
